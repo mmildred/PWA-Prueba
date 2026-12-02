@@ -70,6 +70,12 @@ public class Cliente {
     @Column(nullable = false)
     private Boolean activo;
 
+    @Column(nullable = false, length = 100)
+    private String password;
+
+    @Column(length = 50, unique = true)
+    private String username;
+
     @Column(name = "fecha_registro", updatable = false)
     private LocalDateTime fechaRegistro;
 

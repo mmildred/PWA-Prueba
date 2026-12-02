@@ -69,4 +69,8 @@ public class ClienteDTO {
     @NotNull(message = "El domicilio es obligatorio")
     @Valid
     private DomicilioDTO domicilio;
+
+    private String password;
+
+    private String username;
 }

@@ -1,0 +1,8 @@
+.git
+.gradle
+.idea
+build
+frontend-web
+mobile_app
+*.md
+*.sql

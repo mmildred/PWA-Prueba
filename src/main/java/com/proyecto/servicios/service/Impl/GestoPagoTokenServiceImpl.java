@@ -30,6 +30,9 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
     @Value("${gestopago.auth.password}")
     private String password;
 
+    private static final long COOLDOWN_RENOVACION_MS = 300_000; // 5 minutos mínimo entre llamadas de autenticación
+    private long ultimaRenovacionMs = 0;
+
     public GestoPagoTokenServiceImpl(GestoPagoAuthClient gestoPagoAuthClient,
                                      GestoPagoTokenRepository tokenRepository,
                                      GestoPagoTokenMapper tokenMapper) {
@@ -39,9 +42,31 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
     }
 
     @Override
-    @Scheduled(fixedRateString = "${gestopago.auth.refresh-rate-ms:3600000}", initialDelay = 0)
+    @Scheduled(fixedRateString = "${gestopago.auth.refresh-rate-ms:86400000}", initialDelayString = "${gestopago.auth.initial-delay-ms:86400000}")
     public void renovarToken() {
-        log.info("Renovando token GestoPago para distribuidor={}", idDistribuidor);
+        // Protección contra sobre-solicitud y bloqueo de IP:
+        // Si ya existe un token activo en base de datos, lo reutilizamos.
+        Optional<GestoPagoToken> tokenExistente = tokenRepository
+                .findByIdDistribuidorAndCodigoDispositivo(idDistribuidor, codigoDispositivo);
+
+        if (tokenExistente.isPresent() && Boolean.TRUE.equals(tokenExistente.get().getActivo())
+                && tokenExistente.get().getToken() != null && !tokenExistente.get().getToken().isBlank()) {
+            log.info("Token GestoPago existente y activo en base de datos para distribuidor={}. Omitiendo autenticación para proteger IP.", idDistribuidor);
+            return;
+        }
+
+        solicitarNuevoToken();
+    }
+
+    private synchronized void solicitarNuevoToken() {
+        long ahora = System.currentTimeMillis();
+        if (ahora - ultimaRenovacionMs < COOLDOWN_RENOVACION_MS) {
+            log.warn("Solicitud de token GestoPago omitida por cooldown de seguridad anti-bloqueo (esperar 5 min).");
+            return;
+        }
+        ultimaRenovacionMs = ahora;
+
+        log.info("Solicitando nuevo token GestoPago para distribuidor={}, dispositivo={}", idDistribuidor, codigoDispositivo);
         try {
             GestoPagoAuthResponse response = gestoPagoAuthClient.authenticate(
                     idDistribuidor, codigoDispositivo, password);
@@ -55,6 +80,7 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
                     .findByIdDistribuidorAndCodigoDispositivo(idDistribuidor, codigoDispositivo)
                     .map(existing -> {
                         tokenMapper.updateEntity(response, existing);
+                        existing.setActivo(true);
                         return existing;
                     })
                     .orElseGet(() -> {
@@ -66,10 +92,10 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
                     });
 
             tokenRepository.save(tokenEntity);
-            log.info("Token GestoPago renovado correctamente");
+            log.info("Token GestoPago guardado correctamente en base de datos");
 
         } catch (Exception e) {
-            log.error("Error al renovar token GestoPago: {}", e.getMessage(), e);
+            log.error("Error al autenticar con GestoPago: {}. Se mantendrá token existente.", e.getMessage());
         }
     }
 

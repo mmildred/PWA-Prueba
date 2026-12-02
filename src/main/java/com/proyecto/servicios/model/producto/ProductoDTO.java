@@ -39,4 +39,19 @@ public class ProductoDTO implements Serializable {
 
     @JsonProperty("activo")
     private Boolean activo;
+
+    @JsonProperty("logo")
+    private String logo;
+
+    @JsonProperty("regexReferencia")
+    private String regexReferencia;
+
+    @JsonProperty("ayudaReferencia")
+    private String ayudaReferencia;
+
+    @JsonProperty("longitudReferencia")
+    private Integer longitudReferencia;
+
+    @JsonProperty("tipoPago")
+    private String tipoPago;
 }

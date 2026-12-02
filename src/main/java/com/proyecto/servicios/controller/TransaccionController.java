@@ -25,6 +25,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/transacciones")
 @Tag(name = "Transacciones Financieras", description = "Operaciones de pago de servicios, recargas y conciliación con pasarela Gestopago")
+@CrossOrigin(origins = "*")
 @Slf4j
 public class TransaccionController {
 
