@@ -41,3 +41,11 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+### Frontend Web & Flutter ###
+node_modules/
+frontend-web/dist/
+frontend-web/.env.local
+mobile_app/build/
+mobile_app/.dart_tool/
+*.apk

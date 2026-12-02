@@ -14,6 +14,7 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     Optional<Cliente> findByCurp(String curp);
     Optional<Cliente> findByRfc(String rfc);
     Optional<Cliente> findByCorreoElectronico(String correoElectronico);
+    Optional<Cliente> findByUsername(String username);
 
     List<Cliente> findByActivoTrue();
     List<Cliente> findByFechaRegistroBetween(LocalDateTime inicio, LocalDateTime fin);
@@ -21,4 +22,5 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     boolean existsByCurp(String curp);
     boolean existsByRfc(String rfc);
     boolean existsByCorreoElectronico(String correoElectronico);
+    boolean existsByUsername(String username);
 }

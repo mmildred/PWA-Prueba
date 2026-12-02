@@ -36,7 +36,11 @@ import java.util.Map;
         entityManagerFactoryRef = "sfEntityManagerFactory"
 )
 public class ConfigDB {
-    private Environment env;
+    private final Environment env;
+
+    public ConfigDB(Environment env) {
+        this.env = env;
+    }
 
     @Bean(name="sfDatasource")
     public DataSource sfDatasource(){
@@ -45,11 +49,11 @@ public class ConfigDB {
             config.setJdbcUrl(env.getProperty("spring.datasource.url"));
             config.setPassword(env.getProperty("spring.datasource.password"));
             config.setUsername(env.getProperty("spring.datasource.username"));
-            config.setMaximumPoolSize(10);
-            config.setMaxLifetime(18800);
-            config.setConnectionTimeout(5000);
+            config.setMaximumPoolSize(5);
+            config.setMaxLifetime(1800000);
+            config.setConnectionTimeout(15000);
             config.setValidationTimeout(5000);
-            config.setMinimumIdle(2);
+            config.setMinimumIdle(1);
             config.setConnectionTestQuery("SELECT 1");
             config.setPoolName("sfDatasource");
 

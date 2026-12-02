@@ -81,6 +81,8 @@ public class ClienteServiceImpl implements ClienteService {
                 .ocupacion(dto.getOcupacion())
                 .empresa(dto.getEmpresa())
                 .ingresoMensual(dto.getIngresoMensual())
+                .password(dto.getPassword() != null && !dto.getPassword().isBlank() ? dto.getPassword() : "Password123!")
+                .username(dto.getUsername() != null && !dto.getUsername().isBlank() ? dto.getUsername() : (dto.getCorreoElectronico() != null ? dto.getCorreoElectronico().split("@")[0] : null))
                 .domicilio(domicilio)
                 .build();
 
