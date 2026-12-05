@@ -72,9 +72,9 @@ public class ProductoServiceImpl implements com.proyecto.servicios.service.Produ
         }
 
         log.info("Iniciando invocación a servicio externo: [GET /sistema/service/getProductList.do]");
-        String bearerHeader = prepararBearerToken();
 
         try {
+            String bearerHeader = prepararBearerToken();
             ProductoListResponse response = productoClient.getProductList(bearerHeader);
 
             if (response == null) {
