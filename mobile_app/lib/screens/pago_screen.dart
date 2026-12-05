@@ -3,6 +3,7 @@ import '../services/api_service.dart';
 import '../models/producto_model.dart';
 import '../models/referencia_model.dart';
 import '../widgets/provider_logo.dart';
+import '../utils/validaciones.dart';
 import 'recibo_screen.dart';
 
 class PagoScreen extends StatefulWidget {
@@ -69,9 +70,18 @@ class _PagoScreenState extends State<PagoScreen> {
 
   Future<void> _validarReferencia() async {
     final ref = _referenciaController.text.trim();
-    if (ref.isEmpty) {
-      setState(() => _errorValidacion = 'Por favor ingresa la referencia requerida.');
+    final errLocal = Validaciones.validarReferenciaLocal(ref, _producto);
+    if (errLocal != null) {
+      setState(() => _errorValidacion = errLocal);
       return;
+    }
+
+    if (_producto?.tipoPago == 'VARIABLE' && _montoController.text.trim().isNotEmpty) {
+      final errMonto = Validaciones.validarMontoDecimal(_montoController.text, 'El importe');
+      if (errMonto != null) {
+        setState(() => _errorValidacion = errMonto);
+        return;
+      }
     }
 
     setState(() {
@@ -92,7 +102,7 @@ class _PagoScreenState extends State<PagoScreen> {
       setState(() {
         if (resp.valida) {
           _resultadoValidacion = resp;
-          if (resp.montoSugerido != null) {
+          if (resp.montoSugerido != null && _montoController.text.trim().isEmpty) {
             _montoController.text = resp.montoSugerido!.toStringAsFixed(2);
           }
         } else {
@@ -112,10 +122,24 @@ class _PagoScreenState extends State<PagoScreen> {
     final user = ApiService().currentUser;
     if (user == null) return;
 
-    final monto = double.tryParse(_montoController.text) ?? _resultadoValidacion?.montoSugerido ?? 0.0;
-    if (monto <= 0) {
+    final montoStr = _montoController.text.trim().isNotEmpty
+        ? _montoController.text.trim()
+        : (_resultadoValidacion?.montoSugerido?.toStringAsFixed(2) ?? '0');
+    final errMonto = Validaciones.validarMontoDecimal(montoStr, 'El monto');
+    if (errMonto != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errMonto)));
+      return;
+    }
+
+    final monto = double.parse(montoStr);
+    if (user.montoOperacionMax != null && user.montoOperacionMax! > 0 && monto > user.montoOperacionMax!) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('El monto debe ser mayor a \$0.00')),
+        SnackBar(
+          backgroundColor: Colors.red,
+          content: Text(
+            'El pago (\$${monto.toStringAsFixed(2)}) supera tu límite de operación (\$${user.montoOperacionMax!.toStringAsFixed(2)} MXN).',
+          ),
+        ),
       );
       return;
     }
@@ -130,6 +154,7 @@ class _PagoScreenState extends State<PagoScreen> {
     setState(() => _procesandoPago = true);
 
     try {
+      final confirmationToken = await ApiService().generarTokenConfirmacion();
       final tx = await ApiService().procesarPago(
         numeroCuenta: user.numeroCuenta ?? '',
         clienteId: user.clienteId ?? 0,
@@ -137,6 +162,7 @@ class _PagoScreenState extends State<PagoScreen> {
         idProducto: _producto!.id,
         monto: monto,
         referencia: _referenciaController.text.trim(),
+        confirmationToken: confirmationToken,
       );
 
       if (mounted) {
@@ -349,11 +375,16 @@ class _PagoScreenState extends State<PagoScreen> {
 
               const SizedBox(height: 14),
 
-              // Campo de Monto (si es libre o editable)
-              if (_producto!.tipoPago == 'VARIABLE' && _resultadoValidacion == null)
+              // Campo de Monto (si es libre o editable; cambiarlo invalida validación de servicio)
+              if (_producto!.tipoPago == 'VARIABLE')
                 TextFormField(
                   controller: _montoController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) {
+                    if (!Validaciones.esRecarga(_producto) && _resultadoValidacion != null) {
+                      setState(() => _resultadoValidacion = null);
+                    }
+                  },
                   decoration: InputDecoration(
                     labelText: 'Importe a Pagar (\$ MXN)',
                     hintText: 'ej. 350.00',

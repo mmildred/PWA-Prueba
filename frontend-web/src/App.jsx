@@ -5,14 +5,19 @@ import { CatalogoView } from './components/CatalogoView';
 import { HistorialView } from './components/HistorialView';
 import { LoginModal } from './components/LoginModal';
 import { PagoModal } from './components/PagoModal';
+import { PerfilModal } from './components/PerfilModal';
 import { DetalleTransaccionModal } from './components/DetalleTransaccionModal';
 import { api } from './services/api';
-import { Zap, ShieldCheck, ArrowRight, User } from 'lucide-react';
+import { Zap, ShieldCheck, ArrowRight, User, Clock } from 'lucide-react';
 
 export function App() {
   const [user, setUser] = useState(null);
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'catalogo' | 'historial'
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [perfilModalOpen, setPerfilModalOpen] = useState(false);
+
+  // Aviso visual 60s antes de expirar la sesión JWT (300 s)
+  const [segundosRestantes, setSegundosRestantes] = useState(null);
 
   // Estado para flujo de pago
   const [productoSeleccionado, setProductoSeleccionado] = useState(null);
@@ -26,34 +31,50 @@ export function App() {
   const [transacciones, setTransacciones] = useState([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
 
-  // Verificar sesión existente en localStorage al cargar la app
   useEffect(() => {
     const verificarSesion = async () => {
       const u = await api.obtenerSesion();
-      if (u) {
-        setUser(u);
-      } else {
-        // Cargar usuario persistido en localStorage de forma preliminar si existe
-        const local = localStorage.getItem('gestopago_user');
-        if (local) {
-          try {
-            setUser(JSON.parse(local));
-          } catch {}
-        }
-      }
+      if (u) setUser(u);
     };
     verificarSesion();
   }, []);
 
-  // Cargar historial cuando cambie el usuario o cuando se requiera
-  const cargarHistorial = async () => {
+  // Monitor de expiración de sesión (aviso visual 60s antes)
+  useEffect(() => {
+    if (!user) {
+      setSegundosRestantes(null);
+      return;
+    }
+    const timer = setInterval(() => {
+      const expMs = api.obtenerExpiracionMs();
+      if (!expMs) return;
+      const diffSec = Math.floor((expMs - Date.now()) / 1000);
+      if (diffSec <= 60 && diffSec > 0) {
+        setSegundosRestantes(diffSec);
+      } else if (diffSec <= 0) {
+        api.refrescarSesion()
+          .then((u) => {
+            setUser(u);
+            setSegundosRestantes(null);
+          })
+          .catch(() => {
+            handleLogout();
+          });
+      } else {
+        setSegundosRestantes(null);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [user]);
+
+  const cargarHistorial = async (filtros = {}) => {
     if (!user?.clienteId) return;
     setCargandoHistorial(true);
     try {
-      const lista = await api.obtenerHistorial(user.clienteId);
+      const lista = await api.obtenerHistorial(user.clienteId, filtros);
       setTransacciones(lista);
     } catch (err) {
-      console.error("Error cargando historial:", err);
+      console.error('Error cargando historial:', err);
     } finally {
       setCargandoHistorial(false);
     }
@@ -73,14 +94,24 @@ export function App() {
     }
   };
 
+  const handleExtenderSesion = async () => {
+    try {
+      const u = await api.refrescarSesion();
+      setUser(u);
+      setSegundosRestantes(null);
+    } catch {
+      handleLogout();
+    }
+  };
+
   const handleLogout = () => {
     api.logout();
     setUser(null);
     setTransacciones([]);
+    setSegundosRestantes(null);
     setActiveTab('dashboard');
   };
 
-  // Manejar selección de producto para iniciar pago
   const handleSeleccionarServicio = async (idProducto) => {
     if (!user) {
       setLoginModalOpen(true);
@@ -89,33 +120,30 @@ export function App() {
 
     try {
       const productos = await api.obtenerProductos();
-      const prod = productos.find(p => p.id === idProducto || p.sku === idProducto);
-      if (prod) {
-        setProductoSeleccionado(prod);
-        setPagoModalOpen(true);
-      } else {
-        setProductoSeleccionado({
+      const prod = productos.find((p) => p.id === idProducto || p.sku === idProducto);
+      setProductoSeleccionado(
+        prod || {
           id: idProducto,
           sku: idProducto,
           nombre: `Servicio ${idProducto}`,
           categoria: 'Servicios Generales',
-          tipoPago: 'VARIABLE'
-        });
-        setPagoModalOpen(true);
-      }
+          tipoPago: 'VARIABLE',
+        }
+      );
+      setPagoModalOpen(true);
     } catch {
       setProductoSeleccionado({
         id: idProducto,
         sku: idProducto,
         nombre: `Servicio ${idProducto}`,
         categoria: 'Servicios Generales',
-        tipoPago: 'VARIABLE'
+        tipoPago: 'VARIABLE',
       });
       setPagoModalOpen(true);
     }
   };
 
-  const handlePagoExitoso = (tx) => {
+  const handlePagoExitoso = () => {
     refrescarUsuario();
   };
 
@@ -126,8 +154,6 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
-      
-      {/* Barra de Navegación Principal */}
       <Navbar
         user={user}
         activeTab={activeTab}
@@ -135,16 +161,31 @@ export function App() {
         onLogout={handleLogout}
         onRefreshUser={refrescarUsuario}
         onOpenLogin={() => setLoginModalOpen(true)}
+        onOpenPerfil={() => setPerfilModalOpen(true)}
       />
 
-      {/* Contenido Principal */}
+      {/* Aviso visual 60s antes de expirar la sesión JWT */}
+      {user && segundosRestantes !== null && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Clock className="w-4 h-4 text-amber-600" />
+              Tu sesión expirará en <strong>{segundosRestantes}s</strong> por seguridad.
+            </span>
+            <button
+              type="button"
+              onClick={handleExtenderSesion}
+              className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition"
+            >
+              Extender sesión
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
-        {/* Si el usuario NO ha iniciado sesión, mostrar bienvenida e invitación */}
         {!user ? (
           <div className="space-y-12 animate-fade-in py-8">
-            
-            {/* Hero Banner */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-900 via-brand-800 to-sky-900 text-white p-8 sm:p-14 shadow-2xl">
               <div className="max-w-2xl space-y-5 relative z-10">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
@@ -176,15 +217,12 @@ export function App() {
                 </div>
               </div>
 
-              {/* Decoración gráfica */}
               <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none transform translate-x-12 translate-y-12">
                 <Zap className="w-96 h-96" />
               </div>
             </div>
 
-            {/* Vista previa del catálogo */}
             <CatalogoView onSelectService={handleSeleccionarServicio} />
-
           </div>
         ) : (
           <>
@@ -197,9 +235,7 @@ export function App() {
               />
             )}
 
-            {activeTab === 'catalogo' && (
-              <CatalogoView onSelectService={handleSeleccionarServicio} />
-            )}
+            {activeTab === 'catalogo' && <CatalogoView onSelectService={handleSeleccionarServicio} />}
 
             {activeTab === 'historial' && (
               <HistorialView
@@ -212,10 +248,8 @@ export function App() {
             )}
           </>
         )}
-
       </main>
 
-      {/* Footer */}
       <footer className="bg-white border-t border-slate-200 py-6 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© 2026 Gesto Pago Servicios. Proyecto Integrador con Spring Boot 3 & Flutter.</p>
@@ -231,7 +265,6 @@ export function App() {
         </div>
       </footer>
 
-      {/* Modales */}
       <LoginModal
         isOpen={loginModalOpen}
         onClose={() => setLoginModalOpen(false)}
@@ -239,6 +272,13 @@ export function App() {
           setUser(u);
           setActiveTab('dashboard');
         }}
+      />
+
+      <PerfilModal
+        isOpen={perfilModalOpen}
+        onClose={() => setPerfilModalOpen(false)}
+        user={user}
+        onUpdated={(u) => setUser(u)}
       />
 
       <PagoModal
@@ -260,7 +300,6 @@ export function App() {
         }}
         transaccion={transaccionSeleccionada}
       />
-
     </div>
   );
 }

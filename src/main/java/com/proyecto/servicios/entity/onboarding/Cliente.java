@@ -19,16 +19,16 @@ public class Cliente {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 50)
+    @Column(nullable = false, length = 62)
     private String nombre;
 
-    @Column(name = "segundo_nombre", length = 50)
+    @Column(name = "segundo_nombre", length = 62)
     private String segundoNombre;
 
-    @Column(name = "apellido_paterno", nullable = false, length = 50)
+    @Column(name = "apellido_paterno", nullable = false, length = 62)
     private String apellidoPaterno;
 
-    @Column(name = "apellido_materno", nullable = false, length = 50)
+    @Column(name = "apellido_materno", length = 62)
     private String apellidoMaterno;
 
     @Column(name = "fecha_nacimiento", nullable = false)
@@ -75,6 +75,20 @@ public class Cliente {
 
     @Column(length = 50, unique = true)
     private String username;
+
+    @Column(name = "entidad_nacimiento", length = 5)
+    private String entidadNacimiento;
+
+    @Column(name = "monto_operacion_max", precision = 15, scale = 2)
+    private BigDecimal montoOperacionMax;
+
+    @Column(name = "intentos_fallidos", nullable = false)
+    @Builder.Default
+    private Integer intentosFallidos = 0;
+
+    @Column(name = "cuenta_bloqueada", nullable = false)
+    @Builder.Default
+    private Boolean cuentaBloqueada = false;
 
     @Column(name = "fecha_registro", updatable = false)
     private LocalDateTime fechaRegistro;

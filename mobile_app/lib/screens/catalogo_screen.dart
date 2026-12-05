@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../models/producto_model.dart';
 import '../widgets/provider_logo.dart';
+import '../utils/validaciones.dart';
 
 class CatalogoScreen extends StatefulWidget {
   final Function(String idProducto) onServiceSelected;
@@ -17,6 +18,7 @@ class _CatalogoScreenState extends State<CatalogoScreen> {
   bool _loading = true;
   String? _error;
   String _busqueda = '';
+  String? _errorBusqueda;
   String _categoriaSeleccionada = 'TODOS';
 
   @override
@@ -72,9 +74,17 @@ class _CatalogoScreenState extends State<CatalogoScreen> {
             child: Column(
               children: [
                 TextField(
-                  onChanged: (v) => setState(() => _busqueda = v),
+                  maxLength: 60,
+                  onChanged: (v) {
+                    setState(() {
+                      _errorBusqueda = Validaciones.validarBusquedaSegura(v);
+                      _busqueda = _errorBusqueda == null ? v : '';
+                    });
+                  },
                   decoration: InputDecoration(
                     hintText: 'Buscar servicio (CFE, Telcel, Telmex)...',
+                    errorText: _errorBusqueda,
+                    counterText: '',
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     filled: true,
                     fillColor: const Color(0xFFF1F5F9),
