@@ -336,17 +336,15 @@ class ApiService {
       'idempotencyKey': idempotencyKey,
     };
 
-    final response = await _requestConRefresh(
-      () => http
-          .post(
-            Uri.parse('$baseUrl/transacciones/pagar'),
-            headers: _headers(
-              confirmationToken != null ? {'X-Confirmation-Token': confirmationToken} : null,
-            ),
-            body: jsonEncode(body),
-          )
-          .timeout(_timeout),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/transacciones/pagar'),
+          headers: _headers(
+            confirmationToken != null ? {'X-Confirmation-Token': confirmationToken} : null,
+          ),
+          body: jsonEncode(body),
+        )
+        .timeout(_timeout);
 
     final data = _decodeBody(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {

@@ -77,17 +77,20 @@ const ejecutarRefreshSingleFlight = async () => {
 };
 
 const fetchConAuth = async (url, options = {}) => {
+  const extraHeaders = options.headers || {};
   let res = await fetch(url, {
     ...options,
-    headers: getAuthHeaders(options.headers || {}),
+    headers: getAuthHeaders(extraHeaders),
   });
 
-  if (res.status === 401 && localStorage.getItem('gestopago_refresh_token')) {
+  // Nunca reintentar automáticamente una solicitud con X-Confirmation-Token (un solo uso)
+  const tieneTokenUnSoloUso = Boolean(extraHeaders['X-Confirmation-Token']);
+  if (res.status === 401 && !tieneTokenUnSoloUso && localStorage.getItem('gestopago_refresh_token')) {
     const renovado = await ejecutarRefreshSingleFlight();
     if (renovado?.token) {
       res = await fetch(url, {
         ...options,
-        headers: getAuthHeaders(options.headers || {}),
+        headers: getAuthHeaders(extraHeaders),
       });
     }
   }
