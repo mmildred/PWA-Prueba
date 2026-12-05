@@ -178,7 +178,6 @@ public class TransaccionServiceImpl implements TransaccionService {
     }
 
     private TransaccionResponse ejecutarLlamadaProveedor(Transaccion transaccion, Cuenta cuenta, PagarServicioRequest request) {
-        String bearerToken = obtenerBearerTokenSeguro();
         GestoPagoTxRequest txRequest = GestoPagoTxRequest.builder()
                 .idServicio(request.getIdServicio())
                 .idProducto(request.getIdProducto())
@@ -187,6 +186,7 @@ public class TransaccionServiceImpl implements TransaccionService {
                 .build();
 
         try {
+            String bearerToken = obtenerBearerTokenSeguro();
             log.info("Enviando petición a Gestopago [POST sendTx.do]: folio={}, servicio={}, producto={}, monto={}",
                     transaccion.getFolio(), request.getIdServicio(), request.getIdProducto(), request.getMonto());
 
@@ -269,6 +269,14 @@ public class TransaccionServiceImpl implements TransaccionService {
             log.error("Error HTTP 5xx de Gestopago para folio {}. Retenida en PENDIENTE_CONCILIACION: {}", folio, sanitizeLog(e.getMessage()));
             transaccion.setEstatus(EstatusTransaccion.PENDIENTE_CONCILIACION);
             transaccion.setMotivoFalla("Error interno 5xx en Gestopago. Retenida para conciliación.");
+            transaccionRepository.save(transaccion);
+            return mapToResponse(transaccion);
+        }
+
+        if (e instanceof ServiceAuthenticationException) {
+            log.warn("Pasarela Gestopago sin token activo o pendiente de autorización para folio {}. Marcada como PENDIENTE_CONCILIACION.", folio);
+            transaccion.setEstatus(EstatusTransaccion.PENDIENTE_CONCILIACION);
+            transaccion.setMotivoFalla("Pasarela GestoPago pendiente de confirmación externa. Saldo retenido de forma segura para conciliación.");
             transaccionRepository.save(transaccion);
             return mapToResponse(transaccion);
         }
