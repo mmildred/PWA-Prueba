@@ -17,6 +17,7 @@ import com.proyecto.servicios.repositorys.transaccion.TransaccionRepository;
 import com.proyecto.servicios.service.GestoPagoTokenService;
 import com.proyecto.servicios.service.ProductoService;
 import com.proyecto.servicios.service.TransaccionService;
+import com.proyecto.servicios.util.ValidationUtils;
 import feign.RetryableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -70,16 +71,19 @@ public class TransaccionServiceImpl implements TransaccionService {
                 enmascararCuenta(request.getNumeroCuenta()), request.getClienteId(), request.getIdServicio(),
                 request.getIdProducto(), request.getMonto());
 
-        // 1. Control de idempotencia
+        // 1. Validación estricta de monto decimal
+        ValidationUtils.validarMontoDecimal(request.getMonto(), "El monto del pago");
+
+        // 2. Control de idempotencia
         Optional<TransaccionResponse> respuestaIdempotente = verificarIdempotencia(request.getIdempotencyKey());
         if (respuestaIdempotente.isPresent()) {
             return respuestaIdempotente.get();
         }
 
-        // 2. Validación de catálogo
+        // 3. Validación de catálogo
         String nombreProducto = validarProductoEnCatalogo(request.getIdProducto(), request.getMonto());
 
-        // 3. Bloqueo pesimista y validación
+        // 4. Bloqueo pesimista, titularidad, límite de operación y saldo
         Cuenta cuenta = validarCuentaYCliente(request.getNumeroCuenta(), request.getClienteId(), request.getMonto());
 
         // 4. Débito preventivo
@@ -137,6 +141,13 @@ public class TransaccionServiceImpl implements TransaccionService {
 
         if (!Boolean.TRUE.equals(cuenta.getCliente().getActivo())) {
             throw new BusinessException("El cliente titular de la cuenta se encuentra inactivo.");
+        }
+
+        BigDecimal limiteOperacion = cuenta.getCliente().getMontoOperacionMax();
+        if (limiteOperacion != null && limiteOperacion.compareTo(BigDecimal.ZERO) > 0
+                && monto.compareTo(limiteOperacion) > 0) {
+            throw new OperationLimitExceededException(
+                    "El monto ($" + monto + ") supera tu límite de monto de operación configurado ($" + limiteOperacion + " MXN).");
         }
 
         if (cuenta.getSaldo().compareTo(monto) < 0) {

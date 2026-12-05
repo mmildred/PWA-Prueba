@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../models/transaccion_model.dart';
 import '../widgets/provider_logo.dart';
 import '../utils/recibo_downloader.dart';
+import '../utils/validaciones.dart';
 
 class HistorialScreen extends StatefulWidget {
   final VoidCallback onPagarPressed;
@@ -19,7 +20,10 @@ class _HistorialScreenState extends State<HistorialScreen> {
   bool _loading = true;
   String? _error;
   String _busqueda = '';
+  String? _errorBusqueda;
   String _filtroEstatus = 'TODOS';
+  String? _desde;
+  String? _hasta;
 
   @override
   void initState() {
@@ -37,7 +41,11 @@ class _HistorialScreenState extends State<HistorialScreen> {
     });
 
     try {
-      final lista = await ApiService().obtenerHistorial(user!.clienteId!);
+      final lista = await ApiService().obtenerHistorial(
+        user!.clienteId!,
+        desde: _desde,
+        hasta: _hasta,
+      );
       setState(() {
         _transacciones = lista;
       });
@@ -48,6 +56,38 @@ class _HistorialScreenState extends State<HistorialScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _seleccionarFecha(bool esDesde) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (picked == null) return;
+    final iso =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+
+    final nuevoDesde = esDesde ? iso : _desde;
+    final nuevoHasta = esDesde ? _hasta : iso;
+    if (nuevoDesde != null && nuevoHasta != null && nuevoHasta.compareTo(nuevoDesde) < 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Colors.red,
+            content: Text('La fecha "Hasta" debe ser mayor o igual a "Desde".'),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _desde = nuevoDesde;
+      _hasta = nuevoHasta;
+    });
+    _cargarHistorial();
   }
 
   void _verDetalle(TransaccionModel tx) {
@@ -231,9 +271,17 @@ class _HistorialScreenState extends State<HistorialScreen> {
             child: Column(
               children: [
                 TextField(
-                  onChanged: (v) => setState(() => _busqueda = v),
+                  maxLength: 60,
+                  onChanged: (v) {
+                    setState(() {
+                      _errorBusqueda = Validaciones.validarBusquedaSegura(v);
+                      _busqueda = _errorBusqueda == null ? v : '';
+                    });
+                  },
                   decoration: InputDecoration(
                     hintText: 'Buscar por servicio, folio o ref...',
+                    errorText: _errorBusqueda,
+                    counterText: '',
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     filled: true,
                     fillColor: const Color(0xFFF1F5F9),
@@ -243,6 +291,37 @@ class _HistorialScreenState extends State<HistorialScreen> {
                       borderSide: BorderSide.none,
                     ),
                   ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _seleccionarFecha(true),
+                        icon: const Icon(Icons.calendar_today_rounded, size: 13),
+                        label: Text(_desde ?? 'Desde', style: const TextStyle(fontSize: 11)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _seleccionarFecha(false),
+                        icon: const Icon(Icons.calendar_today_rounded, size: 13),
+                        label: Text(_hasta ?? 'Hasta', style: const TextStyle(fontSize: 11)),
+                      ),
+                    ),
+                    if (_desde != null || _hasta != null)
+                      IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        onPressed: () {
+                          setState(() {
+                            _desde = null;
+                            _hasta = null;
+                          });
+                          _cargarHistorial();
+                        },
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 SingleChildScrollView(

@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/transaccion_model.dart';
 import '../models/producto_model.dart';
+import '../services/api_service.dart';
 import '../utils/recibo_downloader.dart';
 
-class ReciboScreen extends StatelessWidget {
+class ReciboScreen extends StatefulWidget {
   final TransaccionModel transaccion;
   final ProductoModel producto;
 
@@ -15,9 +16,32 @@ class ReciboScreen extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<ReciboScreen> createState() => _ReciboScreenState();
+}
+
+class _ReciboScreenState extends State<ReciboScreen> {
+  late TransaccionModel _tx;
+  bool _actualizando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tx = widget.transaccion;
+  }
+
+  Future<void> _actualizarEstado() async {
+    setState(() => _actualizando = true);
+    try {
+      final actualizada = await ApiService().obtenerTransaccion(_tx.folio);
+      if (mounted) setState(() => _tx = actualizada);
+    } catch (_) {}
+    if (mounted) setState(() => _actualizando = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final esExito = transaccion.estatus == 'COMPLETADA';
-    final esPendiente = transaccion.estatus == 'PENDIENTE_CONCILIACION';
+    final esExito = _tx.estatus == 'COMPLETADA';
+    final esPendiente = _tx.estatus == 'PENDIENTE_CONCILIACION';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -33,7 +57,6 @@ class ReciboScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Icono de estado
               Container(
                 width: 72,
                 height: 72,
@@ -59,59 +82,53 @@ class ReciboScreen extends StatelessWidget {
                   size: 44,
                 ),
               ),
-
               const SizedBox(height: 16),
-
               Text(
                 esExito
-                    ? '¡Pago Aplicado con Éxito!'
+                    ? 'APLICADO — ¡Pago Exitoso!'
                     : esPendiente
-                        ? 'Transacción en Conciliación'
-                        : 'Pago Rechazado por Proveedor',
+                        ? 'POR CONFIRMAR / PENDIENTE'
+                        : 'RECHAZADO — Saldo Reintegrado',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
                 textAlign: TextAlign.center,
               ),
-
               const SizedBox(height: 6),
-
               Text(
                 esExito
-                    ? 'El proveedor ha confirmado la transacción satisfactoriamente.'
+                    ? 'Conserva este comprobante oficial. Para aclaraciones presenta tu folio de operación en soporte.'
                     : esPendiente
-                        ? 'La pasarela no respondió de inmediato. Tu saldo está retenido de forma segura.'
-                        : (transaccion.motivoFalla ?? 'El proveedor no autorizó la operación. Tu saldo fue restaurado.'),
+                        ? 'La pasarela no confirmó de inmediato. Tu saldo está retenido de forma segura.'
+                        : (_tx.motivoFalla ?? 'El proveedor rechazó la operación. Tu saldo fue reintegrado íntegramente.'),
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 textAlign: TextAlign.center,
               ),
-
-              const SizedBox(height: 24),
-
-              // Tarjeta de Comprobante
+              if (esPendiente) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: OutlinedButton.icon(
+                    onPressed: _actualizando ? null : _actualizarEstado,
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text(_actualizando ? 'Consultando...' : 'Actualizar estado'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(22),
                   border: Border.all(color: const Color(0xFFE2E8F0)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.03),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Column(
                   children: [
                     const Text('IMPORTE PAGADO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF94A3B8))),
                     const SizedBox(height: 4),
                     Text(
-                      '\$${transaccion.monto.toStringAsFixed(2)} MXN',
+                      '\$${_tx.monto.toStringAsFixed(2)} MXN',
                       style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
                     ),
                     const Divider(height: 26),
-
-                    // Folio con botón de copiar
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -119,13 +136,13 @@ class ReciboScreen extends StatelessWidget {
                         Row(
                           children: [
                             Text(
-                              '${transaccion.folio.substring(0, 13)}...',
+                              _tx.folio.length > 13 ? '${_tx.folio.substring(0, 13)}...' : _tx.folio,
                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
                             ),
                             IconButton(
                               icon: const Icon(Icons.copy_rounded, size: 14, color: Color(0xFF0284C7)),
                               onPressed: () {
-                                Clipboard.setData(ClipboardData(text: transaccion.folio));
+                                Clipboard.setData(ClipboardData(text: _tx.folio));
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Folio copiado al portapapeles')),
                                 );
@@ -137,40 +154,34 @@ class ReciboScreen extends StatelessWidget {
                         ),
                       ],
                     ),
-
-                    if (transaccion.folioProveedor != null) ...[
+                    if (_tx.folioProveedor != null) ...[
                       const SizedBox(height: 8),
-                      _buildDetailRow('Folio Proveedor:', transaccion.folioProveedor!),
+                      _buildDetailRow('Folio Proveedor:', _tx.folioProveedor!),
                     ],
-
-                    if (transaccion.autorizacionProveedor != null) ...[
+                    if (_tx.autorizacionProveedor != null) ...[
                       const SizedBox(height: 8),
-                      _buildDetailRow('Autorización:', transaccion.autorizacionProveedor!, isHighlight: true),
+                      _buildDetailRow('Autorización:', _tx.autorizacionProveedor!, isHighlight: true),
                     ],
-
                     const SizedBox(height: 8),
-                    _buildDetailRow('Servicio:', transaccion.nombreProducto ?? producto.nombre),
+                    _buildDetailRow('Servicio:', _tx.nombreProducto ?? widget.producto.nombre),
                     const SizedBox(height: 8),
-                    _buildDetailRow('Referencia:', transaccion.referencia),
+                    _buildDetailRow('Referencia:', _tx.referencia),
                     const SizedBox(height: 8),
-                    _buildDetailRow('Cuenta Débito:', transaccion.numeroCuenta),
-
-                    if (transaccion.saldoPosterior != null) ...[
+                    _buildDetailRow('Cuenta Débito:', _tx.numeroCuenta),
+                    if (_tx.saldoPosterior != null) ...[
                       const Divider(height: 20),
-                      _buildDetailRow('Nuevo Saldo:', '\$${transaccion.saldoPosterior!.toStringAsFixed(2)} MXN', isBold: true),
+                      _buildDetailRow('Nuevo Saldo:', '\$${_tx.saldoPosterior!.toStringAsFixed(2)} MXN', isBold: true),
                     ],
                   ],
                 ),
               ),
-
-              const SizedBox(height: 24),
-
+              const SizedBox(height: 22),
               OutlinedButton.icon(
                 onPressed: () {
                   ReciboDownloader.descargar(
                     context,
-                    transaccion,
-                    nombreProducto: transaccion.nombreProducto ?? producto.nombre,
+                    _tx,
+                    nombreProducto: _tx.nombreProducto ?? widget.producto.nombre,
                   );
                 },
                 icon: const Icon(Icons.download_rounded, size: 18),
@@ -182,13 +193,9 @@ class ReciboScreen extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
               ),
-
               const SizedBox(height: 12),
-
               ElevatedButton(
-                onPressed: () {
-                  Navigator.of(context).pop(true);
-                },
+                onPressed: () => Navigator.of(context).pop(true),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0F172A),
                   foregroundColor: Colors.white,

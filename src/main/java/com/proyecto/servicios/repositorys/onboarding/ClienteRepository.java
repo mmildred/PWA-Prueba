@@ -23,4 +23,5 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     boolean existsByRfc(String rfc);
     boolean existsByCorreoElectronico(String correoElectronico);
     boolean existsByUsername(String username);
+    boolean existsByTelefonoMovil(String telefonoMovil);
 }

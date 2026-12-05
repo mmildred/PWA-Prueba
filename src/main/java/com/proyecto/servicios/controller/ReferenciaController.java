@@ -12,7 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/referencias")
+@RequestMapping({"/referencias", "/v1/referencias"})
 @RequiredArgsConstructor
 @Tag(name = "Referencias", description = "Endpoints para consulta, verificación y validación de referencias de pago")
 @CrossOrigin(origins = "*")

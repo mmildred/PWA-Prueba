@@ -5,6 +5,7 @@ import com.proyecto.servicios.model.ErrorResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -44,7 +45,40 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(SaldoInsuficienteException.class)
     public ResponseEntity<Map<String, Object>> handleSaldoInsuficiente(SaldoInsuficienteException ex) {
         log.warn("Saldo insuficiente para transacción: {}", ex.getMessage());
-        return buildBusinessResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        return buildBusinessResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "INSUFFICIENT_BALANCE");
+    }
+
+    @ExceptionHandler(OperationLimitExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleOperationLimitExceeded(OperationLimitExceededException ex) {
+        log.warn("Límite de monto de operación excedido: {}", ex.getMessage());
+        return buildBusinessResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), "OPERATION_LIMIT_EXCEEDED");
+    }
+
+    @ExceptionHandler(AccountLockedException.class)
+    public ResponseEntity<Map<String, Object>> handleAccountLocked(AccountLockedException ex) {
+        log.warn("Cuenta bloqueada por intentos fallidos: {}", ex.getMessage());
+        return buildBusinessResponse(HttpStatus.LOCKED, ex.getMessage(), "ACCOUNT_LOCKED");
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleAccessDenied(AccessDeniedException ex) {
+        log.warn("Acceso denegado (anti-IDOR): {}", ex.getMessage());
+        return buildBusinessResponse(HttpStatus.FORBIDDEN, ex.getMessage(), "ACCESS_DENIED");
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateResource(DuplicateResourceException ex) {
+        log.warn("Recurso duplicado (409): {}", ex.getMessage());
+        return buildBusinessResponse(HttpStatus.CONFLICT, ex.getMessage(), "CONFLICT");
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableJson(HttpMessageNotReadableException ex) {
+        log.warn("JSON inválido o estricto rechazado: {}", ex.getMessage());
+        return buildBusinessResponse(
+                HttpStatus.BAD_REQUEST,
+                "Solicitud JSON inválida: verifica los tipos de datos exactos y que no se envíen campos no permitidos.",
+                "INVALID_JSON");
     }
 
     @ExceptionHandler(BusinessException.class)
@@ -150,9 +184,16 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<Map<String, Object>> buildBusinessResponse(HttpStatus status, String message) {
+        return buildBusinessResponse(status, message, status.name());
+    }
+
+    private ResponseEntity<Map<String, Object>> buildBusinessResponse(HttpStatus status, String message, String code) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", status.value());
+        response.put("code", code);
         response.put("message", message);
+        response.put("mensaje", message);
+        response.put("timestamp", LocalDateTime.now(ZONA_HORARIA));
         return ResponseEntity.status(status).body(response);
     }
 }

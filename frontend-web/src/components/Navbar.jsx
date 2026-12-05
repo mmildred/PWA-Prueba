@@ -1,7 +1,7 @@
 import React from 'react';
 import { CreditCard, LogOut, User, Wallet, RefreshCw } from 'lucide-react';
 
-export const Navbar = ({ user, activeTab, setActiveTab, onLogout, onRefreshUser, onOpenLogin }) => {
+export const Navbar = ({ user, activeTab, setActiveTab, onLogout, onRefreshUser, onOpenLogin, onOpenPerfil }) => {
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -76,11 +76,16 @@ export const Navbar = ({ user, activeTab, setActiveTab, onLogout, onRefreshUser,
                   <RefreshCw className="w-3 h-3 text-emerald-600 opacity-60 hover:opacity-100" />
                 </div>
 
-                {/* Info de usuario y botón de salir */}
-                <div className="hidden sm:flex flex-col text-right">
+                {/* Info de usuario y botón de perfil */}
+                <button
+                  type="button"
+                  onClick={onOpenPerfil}
+                  title="Editar Mi Perfil"
+                  className="hidden sm:flex flex-col text-right px-2 py-1 rounded-xl hover:bg-slate-100 transition"
+                >
                   <span className="text-xs font-bold text-slate-800">{user.nombre || user.nombreCompleto}</span>
-                  <span className="text-[10px] font-mono text-slate-500">{user.numeroCuenta || 'Cuenta ACTIVA'}</span>
-                </div>
+                  <span className="text-[10px] font-mono text-sky-600 font-semibold">Editar Perfil</span>
+                </button>
 
                 <button
                   onClick={onLogout}

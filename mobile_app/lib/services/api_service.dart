@@ -21,15 +21,31 @@ class ApiService {
 
   UsuarioModel? currentUser;
   String? _authToken;
+  String? _refreshToken;
+  int _tokenExpMs = 0;
+  Future<bool>? _refreshInFlight; // Single-flight refresh ante 401
 
   String? get authToken => _authToken ?? currentUser?.token;
+  int get tokenExpMs => _tokenExpMs;
 
-  Map<String, String> _headers() {
-    final headers = {'Content-Type': 'application/json'};
+  Map<String, String> _headers([Map<String, String>? extra]) {
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (authToken != null && authToken!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $authToken';
     }
+    if (extra != null) headers.addAll(extra);
     return headers;
+  }
+
+  void _guardarTokens(UsuarioModel user) {
+    currentUser = user;
+    if (user.token != null && user.token!.isNotEmpty) {
+      _authToken = user.token;
+      _tokenExpMs = DateTime.now().millisecondsSinceEpoch + (user.expiresIn * 1000);
+    }
+    if (user.refreshToken != null && user.refreshToken!.isNotEmpty) {
+      _refreshToken = user.refreshToken;
+    }
   }
 
   dynamic _decodeBody(http.Response response) {
@@ -53,6 +69,51 @@ class ApiService {
     return fallback;
   }
 
+  // Single-flight refresh rotatorio ante 401
+  Future<bool> refrescarSesion() async {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    if (_refreshToken == null || _refreshToken!.isEmpty) return false;
+
+    final completer = Completer<bool>();
+    _refreshInFlight = completer.future;
+
+    try {
+      final url = Uri.parse('$baseUrl/auth/refresh');
+      final response = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': _refreshToken}),
+          )
+          .timeout(_timeout);
+
+      if (response.statusCode == 200) {
+        final data = _decodeBody(response);
+        _guardarTokens(UsuarioModel.fromJson(data));
+        completer.complete(true);
+        return true;
+      }
+      completer.complete(false);
+      return false;
+    } catch (_) {
+      completer.complete(false);
+      return false;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  Future<http.Response> _requestConRefresh(Future<http.Response> Function() fn) async {
+    var resp = await fn();
+    if (resp.statusCode == 401 && _refreshToken != null) {
+      final ok = await refrescarSesion();
+      if (ok) {
+        resp = await fn();
+      }
+    }
+    return resp;
+  }
+
   // 1. Iniciar Sesión
   Future<UsuarioModel> login(String identificador, String password) async {
     final url = Uri.parse('$baseUrl/auth/login');
@@ -70,8 +131,7 @@ class ApiService {
     final data = _decodeBody(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final user = UsuarioModel.fromJson(data);
-      currentUser = user;
-      _authToken = user.token;
+      _guardarTokens(user);
       return user;
     } else {
       throw Exception(_extractMessage(data, 'Error al iniciar sesión'));
@@ -92,39 +152,115 @@ class ApiService {
     final data = _decodeBody(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final user = UsuarioModel.fromJson(data);
-      currentUser = user;
-      _authToken = user.token;
+      _guardarTokens(user);
       return user;
     } else {
       throw Exception(_extractMessage(data, 'Error en el registro'));
     }
   }
 
+  // OTP 2FA / Verificación
+  Future<Map<String, dynamic>> enviarOtp(String correo, {String proposito = 'LOGIN_2FA'}) async {
+    final url = Uri.parse('$baseUrl/auth/otp/enviar');
+    final response = await http
+        .post(
+          url,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'correo': correo.trim(), 'proposito': proposito}),
+        )
+        .timeout(_timeout);
+
+    final data = _decodeBody(response);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return Map<String, dynamic>.from(data);
+    }
+    throw Exception(_extractMessage(data, 'Error al enviar código OTP'));
+  }
+
+  Future<void> verificarOtp(String correo, String codigo, {String proposito = 'LOGIN_2FA'}) async {
+    final url = Uri.parse('$baseUrl/auth/otp/verificar');
+    final response = await http
+        .post(
+          url,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'correo': correo.trim(), 'codigo': codigo.trim(), 'proposito': proposito}),
+        )
+        .timeout(_timeout);
+
+    final data = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_extractMessage(data, 'Código OTP incorrecto'));
+    }
+  }
+
+  // Catálogos de Onboarding y Perfil
+  Future<List<Map<String, dynamic>>> obtenerCatalogo(String nombre) async {
+    try {
+      final url = Uri.parse('$baseUrl/catalogos/$nombre');
+      final response = await http.get(url).timeout(_timeout);
+      if (response.statusCode == 200) {
+        final List<dynamic> list = _decodeBody(response);
+        return list.map((e) => Map<String, dynamic>.from(e)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
   // 3. Obtener Perfil y Saldo Actualizado
   Future<UsuarioModel?> obtenerPerfil() async {
     if (authToken == null) return null;
-    final url = Uri.parse('$baseUrl/auth/me');
     try {
-      final response = await http.get(url, headers: _headers()).timeout(_timeout);
+      final response = await _requestConRefresh(
+        () => http.get(Uri.parse('$baseUrl/auth/me'), headers: _headers()).timeout(_timeout),
+      );
       if (response.statusCode == 200) {
         final data = _decodeBody(response);
         final user = UsuarioModel.fromJson(data);
-        currentUser = user;
-        return user;
+        currentUser = user.copyWith(token: _authToken, refreshToken: _refreshToken);
+        return currentUser;
       }
     } catch (_) {}
     return null;
   }
 
+  // Editar Perfil (PATCH /auth/perfil)
+  Future<UsuarioModel> actualizarPerfil(Map<String, dynamic> datos) async {
+    final response = await _requestConRefresh(
+      () => http
+          .patch(Uri.parse('$baseUrl/auth/perfil'), headers: _headers(), body: jsonEncode(datos))
+          .timeout(_timeout),
+    );
+    final data = _decodeBody(response);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final user = UsuarioModel.fromJson(data);
+      currentUser = user.copyWith(token: _authToken, refreshToken: _refreshToken);
+      return currentUser!;
+    }
+    throw Exception(_extractMessage(data, 'Error al actualizar el perfil'));
+  }
+
   void logout() {
+    if (_refreshToken != null) {
+      http
+          .post(
+            Uri.parse('$baseUrl/auth/logout'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': _refreshToken}),
+          )
+          .catchError((_) => http.Response('', 200));
+    }
     currentUser = null;
     _authToken = null;
+    _refreshToken = null;
+    _tokenExpMs = 0;
   }
 
   // 4. Catálogo de Productos
-  Future<List<ProductoModel>> obtenerProductos() async {
-    final url = Uri.parse('$baseUrl/productos');
-    final response = await http.get(url, headers: _headers()).timeout(_timeout);
+  Future<List<ProductoModel>> obtenerProductos({String search = ''}) async {
+    final qs = search.isNotEmpty ? '?search=${Uri.encodeQueryComponent(search)}' : '';
+    final response = await _requestConRefresh(
+      () => http.get(Uri.parse('$baseUrl/productos$qs'), headers: _headers()).timeout(_timeout),
+    );
 
     final data = _decodeBody(response);
     if (response.statusCode == 200) {
@@ -142,7 +278,6 @@ class ApiService {
     required String referencia,
     double? monto,
   }) async {
-    final url = Uri.parse('$baseUrl/referencias/validar');
     final body = {
       'idProducto': idProducto,
       'idServicio': idServicio,
@@ -150,13 +285,11 @@ class ApiService {
       if (monto != null) 'monto': monto,
     };
 
-    final response = await http
-        .post(
-          url,
-          headers: _headers(),
-          body: jsonEncode(body),
-        )
-        .timeout(_timeout);
+    final response = await _requestConRefresh(
+      () => http
+          .post(Uri.parse('$baseUrl/referencias/validar'), headers: _headers(), body: jsonEncode(body))
+          .timeout(_timeout),
+    );
 
     final data = _decodeBody(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -166,7 +299,21 @@ class ApiService {
     }
   }
 
-  // 6. Procesar Pago de Servicio con Idempotencia
+  // Token de confirmación fuerte (TTL 120s, un solo uso)
+  Future<String> generarTokenConfirmacion() async {
+    final response = await _requestConRefresh(
+      () => http
+          .post(Uri.parse('$baseUrl/transacciones/confirmacion-token'), headers: _headers())
+          .timeout(_timeout),
+    );
+    final data = _decodeBody(response);
+    if (response.statusCode >= 200 && response.statusCode < 300 && data['confirmationToken'] != null) {
+      return data['confirmationToken'].toString();
+    }
+    throw Exception(_extractMessage(data, 'No se pudo generar el token de confirmación'));
+  }
+
+  // 6. Procesar Pago de Servicio con Idempotencia + X-Confirmation-Token
   Future<TransaccionModel> procesarPago({
     required String numeroCuenta,
     required int clienteId,
@@ -174,8 +321,8 @@ class ApiService {
     required String idProducto,
     required double monto,
     required String referencia,
+    String? confirmationToken,
   }) async {
-    final url = Uri.parse('$baseUrl/transacciones/pagar');
     final idempotencyKey =
         'TX-MOB-${DateTime.now().millisecondsSinceEpoch}-${(DateTime.now().microsecond % 10000)}';
 
@@ -189,34 +336,23 @@ class ApiService {
       'idempotencyKey': idempotencyKey,
     };
 
-    final response = await http
-        .post(
-          url,
-          headers: _headers(),
-          body: jsonEncode(body),
-        )
-        .timeout(_timeout);
+    final response = await _requestConRefresh(
+      () => http
+          .post(
+            Uri.parse('$baseUrl/transacciones/pagar'),
+            headers: _headers(
+              confirmationToken != null ? {'X-Confirmation-Token': confirmationToken} : null,
+            ),
+            body: jsonEncode(body),
+          )
+          .timeout(_timeout),
+    );
 
     final data = _decodeBody(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final tx = TransaccionModel.fromJson(data);
       if (tx.saldoPosterior != null && currentUser != null) {
-        currentUser = UsuarioModel(
-          clienteId: currentUser!.clienteId,
-          nombre: currentUser!.nombre,
-          apellidoPaterno: currentUser!.apellidoPaterno,
-          apellidoMaterno: currentUser!.apellidoMaterno,
-          nombreCompleto: currentUser!.nombreCompleto,
-          correoElectronico: currentUser!.correoElectronico,
-          telefonoMovil: currentUser!.telefonoMovil,
-          curp: currentUser!.curp,
-          rfc: currentUser!.rfc,
-          cuentaId: currentUser!.cuentaId,
-          numeroCuenta: currentUser!.numeroCuenta,
-          saldo: tx.saldoPosterior!,
-          estatusCuenta: currentUser!.estatusCuenta,
-          token: currentUser!.token,
-        );
+        currentUser = currentUser!.copyWith(saldo: tx.saldoPosterior!);
       }
       return tx;
     } else {
@@ -224,10 +360,17 @@ class ApiService {
     }
   }
 
-  // 7. Historial de Pagos
-  Future<List<TransaccionModel>> obtenerHistorial(int clienteId) async {
-    final url = Uri.parse('$baseUrl/transacciones/cliente/$clienteId');
-    final response = await http.get(url, headers: _headers()).timeout(_timeout);
+  // 7. Historial de Pagos con filtros de fecha opcionales (AAAA-MM-DD)
+  Future<List<TransaccionModel>> obtenerHistorial(int clienteId, {String? desde, String? hasta}) async {
+    final params = <String, String>{};
+    if (desde != null && desde.isNotEmpty) params['desde'] = desde;
+    if (hasta != null && hasta.isNotEmpty) params['hasta'] = hasta;
+    final uri = Uri.parse('$baseUrl/transacciones/cliente/$clienteId')
+        .replace(queryParameters: params.isEmpty ? null : params);
+
+    final response = await _requestConRefresh(
+      () => http.get(uri, headers: _headers()).timeout(_timeout),
+    );
 
     final data = _decodeBody(response);
     if (response.statusCode == 200) {
@@ -236,5 +379,17 @@ class ApiService {
     } else {
       throw Exception(_extractMessage(data, 'Error al obtener historial'));
     }
+  }
+
+  // Consultar detalle / actualizar estado de transacción por folio
+  Future<TransaccionModel> obtenerTransaccion(String folio) async {
+    final response = await _requestConRefresh(
+      () => http.get(Uri.parse('$baseUrl/transacciones/$folio'), headers: _headers()).timeout(_timeout),
+    );
+    final data = _decodeBody(response);
+    if (response.statusCode == 200) {
+      return TransaccionModel.fromJson(data);
+    }
+    throw Exception(_extractMessage(data, 'Transacción no encontrada'));
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../models/transaccion_model.dart';
@@ -6,6 +7,7 @@ import '../widgets/provider_logo.dart';
 import 'catalogo_screen.dart';
 import 'historial_screen.dart';
 import 'pago_screen.dart';
+import 'perfil_screen.dart';
 import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -19,11 +21,55 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   List<TransaccionModel> _historial = [];
   bool _loading = false;
+  int? _segundosRestantes;
+  Timer? _sessionTimer;
 
   @override
   void initState() {
     super.initState();
     _cargarDatos();
+    _iniciarMonitorSesion();
+  }
+
+  @override
+  void dispose() {
+    _sessionTimer?.cancel();
+    super.dispose();
+  }
+
+  void _iniciarMonitorSesion() {
+    _sessionTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      final expMs = ApiService().tokenExpMs;
+      if (expMs <= 0 || !mounted) return;
+      final diffSec = ((expMs - DateTime.now().millisecondsSinceEpoch) / 1000).floor();
+      if (diffSec <= 60 && diffSec > 0) {
+        setState(() => _segundosRestantes = diffSec);
+      } else if (diffSec <= 0) {
+        final ok = await ApiService().refrescarSesion();
+        if (mounted) {
+          if (ok) {
+            setState(() => _segundosRestantes = null);
+          } else {
+            ApiService().logout();
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(builder: (_) => const LoginScreen()),
+              (route) => false,
+            );
+          }
+        }
+      } else if (_segundosRestantes != null) {
+        setState(() => _segundosRestantes = null);
+      }
+    });
+  }
+
+  Future<void> _abrirPerfil() async {
+    final res = await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const PerfilScreen()),
+    );
+    if (res == true) {
+      _cargarDatos();
+    }
   }
 
   Future<void> _cargarDatos() async {
@@ -345,17 +391,53 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.person_outline_rounded, color: Color(0xFF0284C7)),
+            onPressed: _abrirPerfil,
+            tooltip: 'Editar perfil',
+          ),
+          IconButton(
             icon: const Icon(Icons.logout_rounded, color: Color(0xFF64748B)),
             onPressed: _cerrarSesion,
             tooltip: 'Cerrar sesión',
           ),
         ],
       ),
-      body: _currentIndex == 0
-          ? _buildDashboard()
-          : _currentIndex == 1
-              ? CatalogoScreen(onServiceSelected: _irAPagar)
-              : HistorialScreen(onPagarPressed: () => setState(() => _currentIndex = 1)),
+      body: Column(
+        children: [
+          if (_segundosRestantes != null)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFFFFBEB),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.timer_outlined, size: 16, color: Color(0xFFD97706)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Tu sesión expirará en ${_segundosRestantes}s.',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await ApiService().refrescarSesion();
+                      if (ok && mounted) setState(() => _segundosRestantes = null);
+                    },
+                    child: const Text('Extender', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: _currentIndex == 0
+                ? _buildDashboard()
+                : _currentIndex == 1
+                    ? CatalogoScreen(onServiceSelected: _irAPagar)
+                    : HistorialScreen(onPagarPressed: () => setState(() => _currentIndex = 1)),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (i) {

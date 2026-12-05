@@ -2,13 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { Search, Filter, RefreshCw, AlertCircle, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import { ProviderLogo } from '../utils/logos';
+import { validarBusquedaSegura } from '../utils/validaciones';
 
 export const CatalogoView = ({ onSelectService }) => {
   const [productos, setProductos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [busqueda, setBusqueda] = useState('');
+  const [errorBusqueda, setErrorBusqueda] = useState(null);
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('TODOS');
+
+  const handleBusquedaChange = (val) => {
+    const err = validarBusquedaSegura(val);
+    setErrorBusqueda(err);
+    if (val.length <= 60) {
+      setBusqueda(val);
+    }
+  };
 
   const cargarProductos = async () => {
     setLoading(true);
@@ -72,12 +82,23 @@ export const CatalogoView = ({ onSelectService }) => {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
+            maxLength={60}
             value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
+            onChange={(e) => handleBusquedaChange(e.target.value)}
             placeholder="Buscar por servicio (ej. CFE, Telcel, Telmex, Naturgy, Izzi)..."
-            className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+            className={`w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 ${
+              errorBusqueda
+                ? 'border-rose-400 focus:ring-rose-500/20 focus:border-rose-500'
+                : 'border-slate-200 focus:ring-sky-500/20 focus:border-sky-500'
+            }`}
           />
         </div>
+        {errorBusqueda && (
+          <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+            <AlertCircle className="w-3.5 h-3.5" />
+            {errorBusqueda}
+          </p>
+        )}
 
         {/* Pills de categorías */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">

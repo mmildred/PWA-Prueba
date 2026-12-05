@@ -33,6 +33,9 @@ public class Domicilio {
     @Column(nullable = false, length = 100)
     private String estado;
 
+    @Column(name = "clave_entidad", length = 2)
+    private String claveEntidad;
+
     @Column(name = "codigo_postal", nullable = false, length = 5)
     private String codigoPostal;
 
